@@ -1,7 +1,8 @@
 import * as XLSX from 'xlsx'
 import JSZip from 'jszip'
-import { db, ROOM_CATEGORIES, type CategoryEntry, type MaterialTag, type Project, type Room, type RoomPhoto, type TagPhoto } from '../../db'
+import { db, ROOM_CATEGORIES, type MaterialTag, type Project, type RoomPhoto, type TagPhoto } from '../../db'
 import { CATEGORY_LABEL } from '../inventory/categories'
+import { gatherProjectExportData, type ExportCategory, type ExportRoom } from './gatherProjectExportData'
 
 const HEADER = [
   'Nivå',
@@ -19,7 +20,7 @@ const HEADER = [
 const LEGEND_HEADER = ['Kategori', 'Kod', 'Beskrivning']
 
 /** Ett filsystemsäkert namn för rummets bildmapp i zip-exporten, t.ex. "1015 SLUSS". */
-function roomFolderName(room: Room): string {
+function roomFolderName(room: ExportRoom): string {
   const label = `${room.roomNumber}${room.roomName ? ` ${room.roomName}` : ''}`.replace(/[\\/:*?"<>|]/g, '').trim()
   return label || room.id
 }
@@ -43,23 +44,10 @@ function photoExtension(blob: Blob): string {
  * rumsnummer, plus en taggförteckning. Laddas ner direkt i webbläsaren.
  */
 export async function exportProjectToExcel(project: Project): Promise<void> {
-  const [rooms, levels, tags, roomTypes] = await Promise.all([
-    db.rooms.where('projectId').equals(project.id).toArray(),
-    db.levels.where('projectId').equals(project.id).toArray(),
-    db.materialTags.where('projectId').equals(project.id).toArray(),
-    db.roomTypes.where('projectId').equals(project.id).toArray(),
-  ])
-  const levelById = new Map(levels.map((l) => [l.id, l]))
-  const tagById = new Map(tags.map((t) => [t.id, t]))
-  const roomTypeById = new Map(roomTypes.map((t) => [t.id, t]))
+  const { rooms: sortedRooms, tags } = await gatherProjectExportData(project)
 
-  const records = await db.inventoryRecords
-    .where('roomId')
-    .anyOf(rooms.map((r) => r.id))
-    .toArray()
-  const recordByRoomId = new Map(records.map((r) => [r.roomId, r]))
-
-  const photos = await db.roomPhotos.where('roomId').anyOf(rooms.map((r) => r.id)).toArray()
+  const roomIds = sortedRooms.map((r) => r.id)
+  const photos = await db.roomPhotos.where('roomId').anyOf(roomIds).toArray()
   const photosByRoomId = new Map<string, RoomPhoto[]>()
   for (const photo of photos) {
     const list = photosByRoomId.get(photo.roomId)
@@ -75,60 +63,30 @@ export async function exportProjectToExcel(project: Project): Promise<void> {
     else tagPhotosByTagId.set(photo.tagId, [photo])
   }
 
-  // Ett rum kopplat till ett typrum exporterar typrummets data (vad kortet faktiskt visar),
-  // inte rummets egen – ofyllda eller matchande – bakgrundspost.
-  type EffectiveData = Pick<
-    import('../../db').InventoryRecord,
-    'categories' | 'antalPersoner' | 'funktionsbeskrivning' | 'dagsljus' | 'storlek'
-  >
-  const effectiveDataForRoom = (room: (typeof rooms)[number]): EffectiveData | undefined => {
-    if (room.roomTypeId) return roomTypeById.get(room.roomTypeId)
-    return recordByRoomId.get(room.id)
-  }
-
-  const sortedRooms = [...rooms].sort((a, b) => {
-    const orderA = a.levelId ? (levelById.get(a.levelId)?.order ?? Infinity) : Infinity
-    const orderB = b.levelId ? (levelById.get(b.levelId)?.order ?? Infinity) : Infinity
-    if (orderA !== orderB) return orderB - orderA
-    // Två nivåer kan dela samma `order` (t.ex. flera manuellt namngivna utan siffra i namnet) –
-    // utan den här tie-breaken skulle deras rum blandas ihop istället för att grupperas.
-    if (a.levelId !== b.levelId) return (a.levelId ?? '').localeCompare(b.levelId ?? '')
-    return a.roomNumber.localeCompare(b.roomNumber, 'sv', { numeric: true })
-  })
-
-  const formatMaterials = (entry: Pick<CategoryEntry, 'materials'>) =>
-    entry.materials
-      .map((m) => {
-        // `?? 'Okänd tagg'` ensam missar en tagg som finns men har tom kod (t.ex. gammal
-        // testdata) – det gav tidigare ett helt namnlöst material i exporten.
-        const code = tagById.get(m.tagId)?.code?.trim() || 'Okänd tagg'
-        return m.note ? `${code} (${m.note})` : code
-      })
-      .join('; ')
+  const formatMaterials = (entry: Pick<ExportCategory, 'materials'>) =>
+    entry.materials.map((m) => (m.notering ? `${m.kod} (${m.notering})` : m.kod)).join('; ')
 
   const data: (string | number)[][] = [HEADER]
 
   for (const room of sortedRooms) {
-    const levelName = room.levelId ? (levelById.get(room.levelId)?.name ?? '') : ''
-    const record = effectiveDataForRoom(room)
     const roomPhotoCount = photosByRoomId.get(room.id)?.length ?? 0
     // Hänvisar till zip-exportens mapp (se roomFolderName) istället för att försöka bädda in
     // bilderna i själva kalkylarket – xlsx-biblioteket som används saknar stöd för det.
     const photoLabel = roomPhotoCount > 0 ? `${roomPhotoCount} st (Bilder/Rum/${roomFolderName(room)})` : ''
 
-    const categoriesWithContent = record
-      ? ROOM_CATEGORIES.filter((c) => record.categories[c].materials.length > 0 || record.categories[c].ovrigt.trim())
-      : []
+    const categoriesWithContent = ROOM_CATEGORIES.filter(
+      (c) => room.categories[c].materials.length > 0 || room.categories[c].ovrigt.trim(),
+    )
 
     if (categoriesWithContent.length === 0) {
       data.push([
-        levelName,
+        room.levelName,
         room.roomNumber,
         room.roomName,
-        record?.antalPersoner ?? '',
-        record?.funktionsbeskrivning ?? '',
-        record?.dagsljus ?? '',
-        record?.storlek ?? '',
+        room.antalPersoner,
+        room.funktionsbeskrivning,
+        room.dagsljus,
+        room.storlek,
         '',
         '',
         '',
@@ -136,15 +94,15 @@ export async function exportProjectToExcel(project: Project): Promise<void> {
       ])
     } else {
       for (const category of categoriesWithContent) {
-        const entry = record!.categories[category]
+        const entry = room.categories[category]
         data.push([
-          levelName,
+          room.levelName,
           room.roomNumber,
           room.roomName,
-          record?.antalPersoner ?? '',
-          record?.funktionsbeskrivning ?? '',
-          record?.dagsljus ?? '',
-          record?.storlek ?? '',
+          room.antalPersoner,
+          room.funktionsbeskrivning,
+          room.dagsljus,
+          room.storlek,
           CATEGORY_LABEL[category],
           formatMaterials(entry),
           entry.ovrigt,

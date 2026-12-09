@@ -75,7 +75,9 @@ export default function ProjectDetailPage() {
 
   const [exporting, setExporting] = useState(false)
   const [exportingProject, setExportingProject] = useState(false)
+  const [exportingWord, setExportingWord] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
+  const wordTemplateInputRef = useRef<HTMLInputElement>(null)
 
   const status = useAutosave(
     name,
@@ -128,6 +130,23 @@ export default function ProjectDetailPage() {
       setExportError(err instanceof Error ? err.message : 'Okänt fel vid export.')
     } finally {
       setExporting(false)
+    }
+  }
+
+  const handleWordTemplateSelected = async (files: FileList | null) => {
+    const templateFile = files?.[0]
+    if (!templateFile || !project) return
+    setExportingWord(true)
+    setExportError(null)
+    try {
+      // Laddas bara in när man faktiskt exporterar – docxtemplater/pizzip behövs inte i grundappen.
+      const { exportProjectToWord } = await import('../features/export/exportProjectToWord')
+      await exportProjectToWord(project, templateFile)
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Okänt fel vid export.')
+    } finally {
+      setExportingWord(false)
+      if (wordTemplateInputRef.current) wordTemplateInputRef.current.value = ''
     }
   }
 
@@ -332,6 +351,23 @@ export default function ProjectDetailPage() {
           >
             <ExportIcon className="settings-list-icon" />
             <span className="settings-list-label">{exporting ? 'Exporterar…' : 'Exportera till Excel'}</span>
+            <ChevronRightIcon className="settings-list-chevron" />
+          </button>
+          <input
+            ref={wordTemplateInputRef}
+            type="file"
+            accept=".docx"
+            style={{ display: 'none' }}
+            onChange={(e) => void handleWordTemplateSelected(e.target.files)}
+          />
+          <button
+            className="settings-list-item"
+            onClick={() => wordTemplateInputRef.current?.click()}
+            disabled={exportingWord || !roomCount}
+            aria-label={exportingWord ? 'Exporterar…' : 'Exportera till Word (välj mall)'}
+          >
+            <ExportIcon className="settings-list-icon" />
+            <span className="settings-list-label">{exportingWord ? 'Exporterar…' : 'Exportera till Word'}</span>
             <ChevronRightIcon className="settings-list-chevron" />
           </button>
           <button
