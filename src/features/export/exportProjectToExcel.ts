@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx'
 import JSZip from 'jszip'
 import { db, ROOM_CATEGORIES, type MaterialTag, type Project, type RoomPhoto, type TagPhoto } from '../../db'
 import { CATEGORY_LABEL } from '../inventory/categories'
-import { gatherProjectExportData, type ExportCategory, type ExportRoom } from './gatherProjectExportData'
+import { gatherProjectExportData, type ExportCategory, type ExportRoom, type ExportSortOrder } from './gatherProjectExportData'
 
 const HEADER = [
   'Nivå',
@@ -40,11 +40,11 @@ function photoExtension(blob: Blob): string {
 /**
  * Exporterar all inventeringsdata i projektet till en Excel-fil – en rad per kategori med
  * innehåll per rum i huvudfliken (Kategori-kolumn, eftersom Golv/Vägg/Tak/Övrigt/Utrustning är
- * en fast indelning snarare än separata flikar), sorterat per nivå (högst plan först) och
- * rumsnummer, plus en taggförteckning. Laddas ner direkt i webbläsaren.
+ * en fast indelning snarare än separata flikar), sorterat enligt `sortOrder` (standard: nivå,
+ * högst plan först, sedan rumsnummer), plus en taggförteckning. Laddas ner direkt i webbläsaren.
  */
-export async function exportProjectToExcel(project: Project): Promise<void> {
-  const { rooms: sortedRooms, tags } = await gatherProjectExportData(project)
+export async function exportProjectToExcel(project: Project, sortOrder: ExportSortOrder = 'level-room'): Promise<void> {
+  const { rooms: sortedRooms, tags } = await gatherProjectExportData(project, sortOrder)
 
   const roomIds = sortedRooms.map((r) => r.id)
   const photos = await db.roomPhotos.where('roomId').anyOf(roomIds).toArray()

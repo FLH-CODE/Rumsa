@@ -12,6 +12,7 @@ import { ROOM_NUMBER_PRESETS } from '../features/project/roomNumberPresets'
 import { confirmDialog } from '../components/ConfirmDialog'
 import { FullscreenButton } from '../components/FullscreenButton'
 import { blurOnEnterEscape } from '../utils/keyboardShortcuts'
+import type { ExportSortOrder } from '../features/export/gatherProjectExportData'
 import {
   FloorPlanIcon,
   DrawingIcon,
@@ -22,7 +23,14 @@ import {
   ChevronRightIcon,
   LinkIcon,
   BackIcon,
+  FilterIcon,
 } from '../components/icons'
+
+const SORT_ORDER_LABEL: Record<ExportSortOrder, string> = {
+  'level-room': 'Nivå + rumsnummer',
+  roomNumber: 'Rumsnummer',
+  roomName: 'Rumsnamn',
+}
 
 /** Format-byten som är garanterat säkra även efter att ritningar laddats upp: målformatet är en
  * strikt superset av källformatet (samma siffer-del, men suffixet är valfritt/vidare), så ett
@@ -47,6 +55,8 @@ export default function ProjectDetailPage() {
   })
   const [showSettings, setShowSettings] = useState(false)
   const [redetecting, setRedetecting] = useState(false)
+  const [sortOrder, setSortOrder] = useState<ExportSortOrder>('level-room')
+  const [showSortOptions, setShowSortOptions] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const drawings = useLiveQuery(
@@ -125,7 +135,7 @@ export default function ProjectDetailPage() {
     try {
       // Laddas bara in när man faktiskt exporterar – xlsx är tungt och behövs inte i grundappen.
       const { exportProjectToExcel } = await import('../features/export/exportProjectToExcel')
-      await exportProjectToExcel(project)
+      await exportProjectToExcel(project, sortOrder)
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Okänt fel vid export.')
     } finally {
@@ -141,7 +151,7 @@ export default function ProjectDetailPage() {
     try {
       // Laddas bara in när man faktiskt exporterar – docxtemplater/pizzip behövs inte i grundappen.
       const { exportProjectToWord } = await import('../features/export/exportProjectToWord')
-      await exportProjectToWord(project, templateFile)
+      await exportProjectToWord(project, templateFile, sortOrder)
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Okänt fel vid export.')
     } finally {
@@ -343,6 +353,33 @@ export default function ProjectDetailPage() {
             <span className="settings-list-label">Typrum</span>
             <ChevronRightIcon className="settings-list-chevron" />
           </button>
+          <button
+            className="settings-list-item"
+            onClick={() => setShowSortOptions((s) => !s)}
+            aria-expanded={showSortOptions}
+            aria-label={`Sortering i export, ${SORT_ORDER_LABEL[sortOrder]}`}
+          >
+            <FilterIcon className="settings-list-icon" />
+            <span className="settings-list-label">Sortering i export</span>
+            <span className="settings-list-value">{SORT_ORDER_LABEL[sortOrder]}</span>
+            <ChevronRightIcon className={`settings-list-chevron${showSortOptions ? ' open' : ''}`} />
+          </button>
+          {showSortOptions && (
+            <div className="settings-list-item" style={{ gap: 8 }}>
+              <select
+                aria-label="Sortering i export"
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value as ExportSortOrder)}
+                style={{ width: '100%' }}
+              >
+                {(Object.keys(SORT_ORDER_LABEL) as ExportSortOrder[]).map((value) => (
+                  <option key={value} value={value}>
+                    {SORT_ORDER_LABEL[value]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <button
             className="settings-list-item"
             onClick={() => void handleExport()}

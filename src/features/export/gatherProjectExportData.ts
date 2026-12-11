@@ -29,10 +29,17 @@ export interface ExportRoom {
 }
 
 export interface ProjectExportData {
-  /** Sorterat per nivå (högst plan först) och rumsnummer – samma ordning i alla exportformat. */
+  /** Sorterat enligt vald `sortOrder` – samma ordning i alla exportformat. */
   rooms: ExportRoom[]
   tags: MaterialTag[]
 }
+
+/**
+ * "Nivå + rumsnummer" (standard) kan ge en märklig ordning om projektets nivåer/rumsnummer inte
+ * är helt konsekventa (t.ex. flera Level-poster för samma fysiska plan) – de två andra lägena
+ * ignorerar nivån helt och sorterar bara på rummets eget nummer eller namn.
+ */
+export type ExportSortOrder = 'level-room' | 'roomNumber' | 'roomName'
 
 /**
  * Samlar in och normaliserar all rumsdata för export (Excel, Word, …) på ett ställe – framför allt
@@ -40,7 +47,10 @@ export interface ProjectExportData {
  * och sorteringsordningen garanterat stämmer överens mellan alla exportformat istället för att
  * råka divergera när ett av dem ändras för sig.
  */
-export async function gatherProjectExportData(project: Project): Promise<ProjectExportData> {
+export async function gatherProjectExportData(
+  project: Project,
+  sortOrder: ExportSortOrder = 'level-room',
+): Promise<ProjectExportData> {
   const [rooms, levels, tags, roomTypes] = await Promise.all([
     db.rooms.where('projectId').equals(project.id).toArray(),
     db.levels.where('projectId').equals(project.id).toArray(),
@@ -66,12 +76,19 @@ export async function gatherProjectExportData(project: Project): Promise<Project
     return recordByRoomId.get(room.id)
   }
 
+  const compareRoomNumber = (a: Room, b: Room) => a.roomNumber.localeCompare(b.roomNumber, 'sv', { numeric: true })
+
   const sortedRooms = [...rooms].sort((a, b) => {
+    if (sortOrder === 'roomNumber') return compareRoomNumber(a, b)
+    if (sortOrder === 'roomName') {
+      const byName = a.roomName.localeCompare(b.roomName, 'sv', { numeric: true })
+      return byName !== 0 ? byName : compareRoomNumber(a, b)
+    }
     const orderA = a.levelId ? (levelById.get(a.levelId)?.order ?? Infinity) : Infinity
     const orderB = b.levelId ? (levelById.get(b.levelId)?.order ?? Infinity) : Infinity
     if (orderA !== orderB) return orderB - orderA
     if (a.levelId !== b.levelId) return (a.levelId ?? '').localeCompare(b.levelId ?? '')
-    return a.roomNumber.localeCompare(b.roomNumber, 'sv', { numeric: true })
+    return compareRoomNumber(a, b)
   })
 
   const emptyCategory = (): ExportCategory => ({ materials: [], ovrigt: '' })

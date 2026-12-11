@@ -1,7 +1,7 @@
 import PizZip from 'pizzip'
 import Docxtemplater from 'docxtemplater'
 import type { Project } from '../../db'
-import { gatherProjectExportData, type ExportMaterial } from './gatherProjectExportData'
+import { gatherProjectExportData, type ExportMaterial, type ExportSortOrder } from './gatherProjectExportData'
 
 /** Materialradens fält i mallen – `antal` lämnas tom (inte "1") när den inte är satt, så en mall
  * som skriver ut `{antal}` inte fyller varje golv-/väggrad med ett meningslöst ettatal. */
@@ -31,8 +31,12 @@ function describeTemplateError(err: unknown): string {
  * loop `{#rum}…{/rum}` (plus nästlade `{#golv}…{/golv}`/`{#vagg}…{/vagg}`/`{#tak}…{/tak}`/
  * `{#utrustning}…{/utrustning}`) förväntas konsumera. Se README i features/export för taggnamnen.
  */
-export async function exportProjectToWord(project: Project, templateFile: File): Promise<void> {
-  const { rooms } = await gatherProjectExportData(project)
+export async function exportProjectToWord(
+  project: Project,
+  templateFile: File,
+  sortOrder: ExportSortOrder = 'level-room',
+): Promise<void> {
+  const { rooms } = await gatherProjectExportData(project, sortOrder)
 
   const templateBuffer = await templateFile.arrayBuffer()
   let zip: PizZip
