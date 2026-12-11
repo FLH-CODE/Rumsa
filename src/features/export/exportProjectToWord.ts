@@ -29,7 +29,8 @@ function describeTemplateError(err: unknown): string {
  * Fyller en Word-mall (.docx) med projektets rumsdata via docxtemplater och laddar ner resultatet.
  * Mallen äger sidans utseende/varumärke helt själv – den här funktionen bidrar bara datan, som en
  * loop `{#rum}…{/rum}` (plus nästlade `{#golv}…{/golv}`/`{#vagg}…{/vagg}`/`{#tak}…{/tak}`/
- * `{#utrustning}…{/utrustning}`) förväntas konsumera. Se README i features/export för taggnamnen.
+ * `{#utrustning}…{/utrustning}`/`{#ovrigtMaterial}…{/ovrigtMaterial}`) förväntas konsumera. Se
+ * README i features/export för taggnamnen.
  */
 export async function exportProjectToWord(
   project: Project,
@@ -64,6 +65,7 @@ export async function exportProjectToWord(
     takOvrigt: room.categories.tak.ovrigt,
     utrustning: room.categories.utrustning.materials.map(toTemplateMaterial),
     utrustningOvrigt: room.categories.utrustning.ovrigt,
+    ovrigtMaterial: room.categories.ovrigt.materials.map(toTemplateMaterial),
     ovrigt: room.categories.ovrigt.ovrigt,
   }))
 
